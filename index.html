@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шахматы онлайн без регистрации</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1ee;--ink:#17261f}
+@media (prefers-color-scheme:dark){:root{--bg:#14201b;--ink:#e6ede8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:16px}
+h1{font:700 28px Georgia,serif;margin:0 0 8px}
+#status{font-weight:600;margin:8px 0}
+#board{display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);aspect-ratio:1;border:4px solid var(--ink)}
+.sq{border:0;padding:2%;background:#ebe5d0 center/92% no-repeat;min-width:0;min-height:0;cursor:pointer}
+.d{background-color:#57826a}
+.last{box-shadow:inset 0 0 0 99px #e6b93d55}
+.sel{background-color:#e6b93d}
+.to{box-shadow:inset 0 0 0 4px #e6b93d}
+#new,#copy,#pick button{font:inherit;padding:10px 14px;margin:12px 8px 0 0;border:1px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:4px}
+small{display:block;margin-top:16px;opacity:.7}
+</style>
+</head>
+<body>
+<main>
+<h1>Шахматы</h1>
+<div id="status" aria-live="polite">Подключение…</div>
+<div id="pick" hidden><button data-c="w">🐸 Играть за лягушек (ходят первыми)</button><button data-c="b">🐧 Играть за пингвинов</button></div>
+<div id="board"></div>
+<button id="copy" hidden>Скопировать ссылку для друга</button>
+<button id="new" hidden>Новая партия</button>
+<small>Значок в углу показывает, какая это фигура.</small>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),say=t=>$('status').textContent=t;
+if(!window.Chess||!window.Peer)say('Игра не загрузилась. Обновите страницу.');
+else{
+const g=new Chess(),F='abcdefgh';
+const room=new URLSearchParams(location.search).get('g');
+let me=new URLSearchParams(location.search).get('c')==='b'?'b':'w';
+let conn=null,sel=null,live=false;
+const eye=(x,y)=>`<circle cx="${x}" cy="${y}" r="7" fill="#fff"/><circle cx="${x}" cy="${y+1}" r="3.5" fill="#111"/>`;
+const frog=`<ellipse cx="50" cy="66" rx="36" ry="28" fill="#7ccf4f" stroke="#2f6b25" stroke-width="3"/><circle cx="32" cy="36" r="14" fill="#7ccf4f" stroke="#2f6b25" stroke-width="3"/><circle cx="68" cy="36" r="14" fill="#7ccf4f" stroke="#2f6b25" stroke-width="3"/>${eye(32,35)}${eye(68,35)}<ellipse cx="50" cy="77" rx="20" ry="13" fill="#e4f5b8"/><path d="M36 60q14 11 28 0" fill="none" stroke="#2f6b25" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="60" r="5" fill="#ff9aa8"/><circle cx="76" cy="60" r="5" fill="#ff9aa8"/>`;
+const penguin=`<ellipse cx="50" cy="54" rx="33" ry="40" fill="#263449" stroke="#fff" stroke-width="3"/><ellipse cx="50" cy="65" rx="22" ry="27" fill="#fff"/><circle cx="40" cy="39" r="12" fill="#fff"/><circle cx="60" cy="39" r="12" fill="#fff"/>${eye(40,39)}${eye(60,39)}<path d="M42 50h16l-8 10z" fill="#ffa726"/><ellipse cx="36" cy="93" rx="11" ry="5" fill="#ffa726"/><ellipse cx="64" cy="93" rx="11" ry="5" fill="#ffa726"/>`;
+const mark={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟\uFE0E'};
+const img=p=>`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${p.color==='w'?frog:penguin}<circle cx="79" cy="79" r="20" fill="#ffe9a3" stroke="#222" stroke-width="2"/><text x="79" y="90" font-size="32" text-anchor="middle" fill="#111">${mark[p.type]}</text></svg>`)}")`;
+function draw(){
+  const h=g.history({verbose:true}),last=h[h.length-1];
+  const to=sel?g.moves({square:sel,verbose:true}).map(m=>m.to):[];
+  $('board').textContent='';
+  for(let i=0;i<64;i++){
+    const j=me==='w'?i:63-i,r=j>>3,c=j%8,s=F[c]+(8-r),p=g.get(s),el=document.createElement('button');
+    el.className='sq'+((r+c)%2?' d':'')+(last&&(last.from===s||last.to===s)?' last':'')+(sel===s?' sel':'')+(to.includes(s)?' to':'');
+    if(p)el.style.backgroundImage=img(p);
+    el.setAttribute('aria-label',s+(p?' '+p.color+p.type:''));
+    el.onclick=()=>click(s,p);
+    $('board').appendChild(el);
+  }
+  if(live)say(g.in_checkmate()?(g.turn()===me?'Мат. Вы проиграли':'Мат. Вы победили!'):g.game_over()?'Ничья':(g.turn()===me?'Ваш ход':'Ход соперника')+(g.in_check()?'. Шах!':''));
+  $('new').hidden=!(live&&g.game_over());
+}
+function click(s,p){
+  if(!live||g.game_over()||g.turn()!==me)return;
+  const m={from:sel,to:s,promotion:'q'};
+  if(sel&&g.move(m)){conn.send(m);sel=null;}
+  else sel=p&&p.color===me?s:null;
+  draw();
+}
+function setup(c){
+  conn=c;
+  c.on('open',()=>{live=true;$('copy').hidden=true;draw();});
+  c.on('data',d=>{
+    if(d==='new')g.reset();
+    else if(g.turn()!==me)g.move(d);
+    sel=null;draw();
+  });
+  c.on('close',()=>{live=false;say('Соперник отключился. Начните новую игру по новой ссылке.');});
+}
+$('new').onclick=()=>{g.reset();conn.send('new');draw();};
+const peer=new Peer();
+function invite(id){
+  const link=location.origin+location.pathname+'?g='+id+'&c='+(me==='w'?'b':'w');
+  $('pick').hidden=true;
+  say('Вы играете за '+(me==='w'?'лягушек':'пингвинов')+'. Отправьте ссылку другу и не закрывайте страницу.');
+  $('copy').hidden=false;
+  $('copy').onclick=()=>navigator.clipboard.writeText(link).then(()=>$('copy').textContent='Ссылка скопирована').catch(()=>prompt('Скопируйте ссылку',link));
+}
+peer.on('open',id=>{
+  if(room){setup(peer.connect(room,{reliable:true}));return;}
+  say('За кого будете играть?');
+  $('pick').hidden=false;
+  document.querySelectorAll('#pick button').forEach(x=>x.onclick=()=>{me=x.dataset.c;draw();invite(id);});
+});
+peer.on('connection',c=>{
+  if(conn){c.on('open',()=>c.close());return;}
+  setup(c);
+});
+peer.on('error',()=>say('Не удалось подключиться. Проверьте ссылку и интернет, затем обновите страницу.'));
+draw();
+}
+</script>
+</body>
+</html>
